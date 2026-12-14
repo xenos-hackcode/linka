@@ -114,7 +114,13 @@ class PhoneControlClient(private val token: String) {
         }
         scope.launch {
             socket.frames.collect { bytes ->
-                val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                // Decoding full-size JPEGs on Dispatchers.Main (this scope's dispatcher) blocked
+                // the UI thread on every incoming frame - the real source of the visible lag/jank
+                // during an active control session. Decode off-main and only hop back to deliver
+                // the result.
+                val bmp = withContext(Dispatchers.Default) {
+                    runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                }
                 if (bmp != null) onFrame?.invoke(bmp)
             }
         }
@@ -261,8 +267,10 @@ private fun PhonePairingSetup(
         }
         Spacer(Modifier.height(10.dp))
         Button(
-            onClick = { if (input.length >= 16) onSaveToken(input) },
-            enabled = input.length >= 16,
+            // 10 rather than the new code's exact length (12) so a still-valid, longer pairing
+            // code generated before this change can still be pasted/entered here.
+            onClick = { if (input.length >= 10) onSaveToken(input) },
+            enabled = input.length >= 10,
             colors = ButtonDefaults.buttonColors(containerColor = themeColor),
             modifier = Modifier.fillMaxWidth()
         ) {

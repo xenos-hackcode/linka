@@ -203,7 +203,10 @@ class MainActivity : ComponentActivity() {
 
     private fun loadOrCreateAgentToken(): String {
         val existing = agentPrefs().getString("token", null)
-        if (existing != null && existing.length >= 16) return existing
+        // >= 10 rather than the new code's exact length (12) so a user who paired before this
+        // change (32-char hex token already saved) keeps that still-valid token instead of
+        // getting silently logged out by a fresh regenerate.
+        if (existing != null && existing.length >= 10) return existing
         val fresh = generateAgentToken()
         agentPrefs().edit().putString("token", fresh).apply()
         return fresh
@@ -215,10 +218,19 @@ class MainActivity : ComponentActivity() {
         return fresh
     }
 
+    // 12 chars from this 70-char set is ~73.5 bits of entropy (comparable to a strong random
+    // password) while still being short enough to type by hand - the old 32-char hex token was
+    // only ever meant to be scanned as a QR, never typed. Charset is restricted to characters
+    // that are legal unencoded in a URL path segment (this token rides straight into the
+    // controller's wss://.../phone/ws/controller/$token URL) and unambiguous enough to read off
+    // a screen and type on a phone/laptop keyboard - no '/', '?', '#', '%', '&', quotes, or
+    // visually-confusable characters like O/0 or l/1/I.
+    private val agentTokenCharset =
+        "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz-._~!$*+"
+
     private fun generateAgentToken(): String {
-        val bytes = ByteArray(16)
-        java.security.SecureRandom().nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
+        val random = java.security.SecureRandom()
+        return (1..12).map { agentTokenCharset[random.nextInt(agentTokenCharset.length)] }.joinToString("")
     }
 
     // ---- Controller role state (moved from the old controller MainActivity) ----
